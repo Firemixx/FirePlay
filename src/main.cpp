@@ -16,10 +16,10 @@ constexpr uint8_t SDA_PLAY = 18;
 
 constexpr uint8_t JOYSTICK_X = 34;
 constexpr uint8_t JOYSTICK_Y = 35;
-constexpr uint8_t USE_ITEM_BUTTON = 33;
-constexpr uint8_t INTERACT_BUTTON = 32;
-constexpr uint8_t INV_PREV_BUTTON = 26;
-constexpr uint8_t INV_NEXT_BUTTON = 27;
+constexpr uint8_t BTN_ACTION = 33;
+constexpr uint8_t BTN_MENU = 32;
+constexpr uint8_t BTN_PREV = 26;
+constexpr uint8_t BTN_NEXT = 27;
 
 constexpr uint8_t SCREEN_WIDTH = 128;
 constexpr uint8_t SCREEN_HEIGHT = 64;
@@ -37,47 +37,48 @@ HardwareContext hwCtx{INFOdisplay, PLAYdisplay, u8g2Fonts, inputState};
 
 using GameFactory = std::unique_ptr<IGame> (*)();
 struct GameEntry {
-    const char* title;
     GameFactory create;
 };
 
 constexpr GameEntry kGames[] = {
-    {"FireRogueLike", &makeRogueLike},
+    {&makeRogueLike},
 };
 constexpr int kGameCount = sizeof(kGames) / sizeof(kGames[0]);
 
 std::unique_ptr<IGame> activeGame;
 int menuIndex = 0;
 uint32_t lastMenuNavMs = 0;
-uint32_t interactHeldSinceMs = 0;
-bool interactWasHeld = false;
+uint32_t menuHeldSinceMs = 0;
+bool menuStable = false;
+uint32_t menuDebounceMs = 0;
+bool longHoldTriggered = false;
 
 void pollInput(uint32_t nowMs) {
     inputState.joyX = analogRead(JOYSTICK_X);
     inputState.joyY = analogRead(JOYSTICK_Y);
-    inputState.usePressed = digitalRead(USE_ITEM_BUTTON) != 0;
-    inputState.prevPressed = digitalRead(INV_PREV_BUTTON) != 0;
-    inputState.nextPressed = digitalRead(INV_NEXT_BUTTON) != 0;
-
-    const bool interactNow = digitalRead(INTERACT_BUTTON) != 0;
+    inputState.usePressed = digitalRead(BTN_ACTION) != 0;
+    inputState.prevPressed = digitalRead(BTN_PREV) != 0;
+    inputState.nextPressed = digitalRead(BTN_NEXT) != 0;
+    inputState.interactPressed = false;
     inputState.interactLongHold = false;
 
-    if (interactNow) {
-        if (!interactWasHeld) {
-            interactWasHeld = true;
-            interactHeldSinceMs = nowMs;
-        } else if (activeGame && (nowMs - interactHeldSinceMs >= EXIT_HOLD_MS)) {
-            inputState.interactLongHold = true;
-            interactWasHeld = false; 
-        }
-        inputState.interactPressed = false;
-    } else {
-        if (interactWasHeld && (nowMs - interactHeldSinceMs < EXIT_HOLD_MS)) {
+    const bool rawMenu = digitalRead(BTN_MENU) == LOW;
+    if (rawMenu != menuStable && (nowMs - menuDebounceMs >= 40)) {
+        menuStable = rawMenu;
+        menuDebounceMs = nowMs;
+
+        if (menuStable) {
+            menuHeldSinceMs = nowMs;
+            longHoldTriggered = false;
+        } else if (!longHoldTriggered) {
             inputState.interactPressed = true;
-        } else {
-            inputState.interactPressed = false;
         }
-        interactWasHeld = false;
+    }
+
+    if (menuStable && activeGame && !longHoldTriggered &&
+        (nowMs - menuHeldSinceMs >= EXIT_HOLD_MS)) {
+        inputState.interactLongHold = true;
+        longHoldTriggered = true;
     }
 }
 
@@ -113,7 +114,7 @@ void renderMenu() {
         int y = 26 + i * 12;
         u8g2Fonts.setCursor(6, y);
         u8g2Fonts.print(i == menuIndex ? "> " : "  ");
-        u8g2Fonts.print(kGames[i].title);
+        u8g2Fonts.print(i + 1);
     }
     PLAYdisplay.display();
 
@@ -122,14 +123,11 @@ void renderMenu() {
     u8g2Fonts.setFont(u8g2_font_6x10_tf);
     u8g2Fonts.setForegroundColor(SSD1306_WHITE);
 
-    u8g2Fonts.setCursor(4, 14);
-    u8g2Fonts.print(kGames[menuIndex].title);
-    u8g2Fonts.setCursor(4, 30);
-    u8g2Fonts.print("USE: Start");
-    u8g2Fonts.setCursor(4, 44);
-    u8g2Fonts.print("Hold INT: Menu");
-    u8g2Fonts.setCursor(4, 58);
-    u8g2Fonts.print("Heap: ");
+    u8g2Fonts.setCursor(4, 16);
+    u8g2Fonts.print("SLOT ");
+    u8g2Fonts.print(menuIndex + 1);
+    u8g2Fonts.setCursor(4, 34);
+    u8g2Fonts.print("HEAP ");
     u8g2Fonts.print(static_cast<unsigned long>(ESP.getFreeHeap() / 1024));
     u8g2Fonts.print("KB");
     INFOdisplay.display();
@@ -153,10 +151,11 @@ void setup() {
     u8g2Fonts.begin(PLAYdisplay);
     u8g2Fonts.setFont(u8g2_font_tom_thumb_4x6_tf);
     u8g2Fonts.setForegroundColor(SSD1306_WHITE);
-    pinMode(USE_ITEM_BUTTON, INPUT_PULLDOWN);
-    pinMode(INTERACT_BUTTON, INPUT_PULLDOWN);
-    pinMode(INV_PREV_BUTTON, INPUT_PULLDOWN);
-    pinMode(INV_NEXT_BUTTON, INPUT_PULLDOWN);
+
+    pinMode(BTN_ACTION, INPUT_PULLDOWN);
+    pinMode(BTN_MENU, INPUT_PULLUP);
+    pinMode(BTN_PREV, INPUT_PULLDOWN);
+    pinMode(BTN_NEXT, INPUT_PULLDOWN);
 
     renderMenu();
 }

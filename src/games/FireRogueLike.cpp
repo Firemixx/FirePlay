@@ -83,7 +83,7 @@ RogueLikeGame::Player::Player() : Mob(4), inv(0, 4, 0) {}
 RogueLikeGame::EnemyMob::EnemyMob(int8_t h, char sym, int8_t money)
     : Mob(h), symbol(sym), moneyOnKill(money) {}
 
-RogueLikeGame::OgrMob::OgrMob() : EnemyMob(10, 'O', 1), w(100, 2) {
+RogueLikeGame::OgrMob::OgrMob() : EnemyMob(1, 'O', 1), w(100, 2) {
     cooldownMove = 600;
 }
 RogueLikeGame::Item RogueLikeGame::makeDefaultSword() {
